@@ -60,13 +60,6 @@ object PingManager {
     private const val TCP_TIMEOUT_MS = 1500
     private const val PRECHECK_TIMEOUT_MS = 3000
     private const val PROXY_TIMEOUT_MS = 10_000
-
-    /**
-     * XDRIVE carries every packet as a file in a cloud storage folder, and a single round
-     * trip through it takes seconds - Yandex Disk needs 5 to 15. The test request needs a
-     * few of them, so the usual timeout would report every such profile as dead.
-     */
-    private const val XDRIVE_TIMEOUT_MS = 30_000
     private const val ICMP_TIMEOUT_MS = 4_000L
     private const val TEST_INBOUND_TAG = "ping-in"
 
@@ -217,10 +210,7 @@ object PingManager {
                         singleRequestClient(),
                         port,
                         SettingsManager.getDelayTestUrl(),
-                        head = true,
-                        timeoutMs = timeoutFor(
-                            JsonUtil.parseString(config)?.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray
-                        )
+                        head = true
                     )
                     if (delay <= FAILURE) fail(profile, error) else delay
                 } catch (e: Exception) {
@@ -281,8 +271,7 @@ object PingManager {
         val profile: ProfileItem,
         val port: Int,
         val outbounds: JsonArray,
-        val proxyTag: String,
-        val timeoutMs: Int
+        val proxyTag: String
     )
 
     /**
@@ -331,7 +320,7 @@ object PingManager {
                 port = Utils.findRandomFreePort()
             }
 
-            entries.add(BatchEntry(guid, profile, port, tagged.first, tagged.second, timeoutFor(outbounds)))
+            entries.add(BatchEntry(guid, profile, port, tagged.first, tagged.second))
         }
 
         if (entries.isEmpty()) return true
@@ -361,7 +350,7 @@ object PingManager {
                 coroutineScope {
                     entries.map { entry ->
                         launch(Dispatchers.IO) {
-                            val (delay, error) = requestThroughSocks(client, entry.port, url, head, entry.timeoutMs)
+                            val (delay, error) = requestThroughSocks(client, entry.port, url, head)
                             onResult(
                                 entry.guid,
                                 if (delay <= FAILURE) fail(entry.profile, error) else delay
@@ -541,15 +530,6 @@ object PingManager {
     }
 
     /**
-     * The request timeout for a test config: XDRIVE needs far longer than a direct server.
-     *
-     * @param outbounds The outbounds of the test config.
-     * @return The timeout in milliseconds.
-     */
-    private fun timeoutFor(outbounds: JsonArray?): Int =
-        if (CustomConfigUtil.hasXDriveOutbound(outbounds)) XDRIVE_TIMEOUT_MS else PROXY_TIMEOUT_MS
-
-    /**
      * Times a single request sent through the local SOCKS listener.
      *
      * @param port The listener port.
@@ -570,15 +550,11 @@ object PingManager {
         baseClient: OkHttpClient,
         port: Int,
         url: String,
-        head: Boolean,
-        timeoutMs: Int = PROXY_TIMEOUT_MS
+        head: Boolean
     ): Pair<Long, String?> {
         // Derived clients share the dispatcher and the connection pool of the base one
         val client = baseClient.newBuilder()
             .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(AppConfig.LOOPBACK, port)))
-            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            .callTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .build()
 
         val request = Request.Builder()

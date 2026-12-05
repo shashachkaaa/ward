@@ -107,8 +107,11 @@ object CoreConfigManager {
                         for (element in outbounds) {
                             val outbound = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
                             // Mux only slows the test down, and the resolver settings point at
-                            // a dns section that the test config no longer carries
-                            outbound.remove("mux")
+                            // a dns section that the test config no longer carries.
+                            // XDRIVE keeps its mux: Xray refuses to load it without one
+                            if (!CustomConfigUtil.isXDriveOutbound(outbound)) {
+                                outbound.remove("mux")
+                            }
                             outbound.get("streamSettings")?.takeIf { it.isJsonObject }?.asJsonObject
                                 ?.get("sockopt")?.takeIf { it.isJsonObject }?.asJsonObject
                                 ?.apply {

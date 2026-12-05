@@ -23,6 +23,8 @@ object CustomConfigUtil {
     /** Outbounds that never reach the remote server and must not be tested. */
     private val NON_PROXY_PROTOCOLS = setOf(AppConfig.PROTOCOL_FREEDOM, "blackhole", "dns", "loopback")
 
+    private const val XDRIVE_NETWORK = "xdrive"
+
     /**
      * Returns the raw config text of a CUSTOM profile.
      *
@@ -82,6 +84,29 @@ object CustomConfigUtil {
         if (index < 0) return null
         return outbounds.get(index).asJsonObject
     }
+
+    /**
+     * Tells whether an outbound runs over XDRIVE, the Xray transport that relays traffic
+     * through a cloud storage folder instead of connecting to the server.
+     *
+     * Xray refuses to load such an outbound without mux, and a round trip through the
+     * storage takes seconds, so latency tests have to treat it differently.
+     *
+     * @param outbound The outbound object.
+     * @return True when its stream network is "xdrive".
+     */
+    fun isXDriveOutbound(outbound: JsonObject?): Boolean =
+        outbound?.get("streamSettings")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.stringOrNull("network")?.lowercase() == XDRIVE_NETWORK
+
+    /**
+     * Tells whether any outbound of a config runs over XDRIVE, see [isXDriveOutbound].
+     *
+     * @param outbounds The outbounds array.
+     * @return True when at least one of them does.
+     */
+    fun hasXDriveOutbound(outbounds: JsonArray?): Boolean =
+        outbounds?.any { it.isJsonObject && isXDriveOutbound(it.asJsonObject) } == true
 
     /**
      * Finds the index of the outbound that actually connects to the remote server.
